@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Retro Snake</title>
+    <!-- Load Tailwind CSS for overall layout -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom Game CSS for aesthetics and canvas */
+        @import url('https://fonts.googleapis.com/css2?family=VT323&display=swap');
+        
+        body {
+            font-family: 'VT323', monospace;
+            background-color: #0d0d1a; /* Deep space color */
+        }
+        
+        #game-container {
+            border: 6px solid #00ff99; /* Neon green border */
+            box-shadow: 0 0 40px rgba(0, 255, 153, 0.7);
+            background-color: #1a1a2e;
+            position: relative;
+        }
+
+        #game-canvas {
+            display: block;
+            touch-action: none; /* Prevents default mobile browser actions */
+            background-color: #0b0b1a;
+            border: 2px solid #00ff99;
+        }
+
+        .game-text {
+            color: #00ff99; /* Neon green text */
+            text-shadow: 0 0 5px #00ff99;
+        }
+
+        /* Button styling for retro feel */
+        .game-button {
+            transition: all 0.1s;
+            background-color: #ff3366; /* Neon pink/red */
+            border: 3px solid #00ff99;
+            color: #0b0b1a;
+            box-shadow: 0 4px #b32448, 0 0 10px #ff3366;
+            font-size: 1.25rem;
+        }
+
+        .game-button:hover {
+            background-color: #ff668c;
+            box-shadow: 0 2px #b32448, 0 0 15px #ff668c;
+        }
+
+        .game-button:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #b32448;
+        }
+
+        /* Message box styling */
+        #message-box {
+            background-color: rgba(11, 11, 26, 0.95);
+            border: 5px solid #ff3366;
+            box-shadow: 0 0 25px rgba(255, 51, 102, 1);
+        }
+        
+        /* Utility to make the canvas container truly relative for the message box */
+        #game-container {
+            position: relative;
+        }
+    </style>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['VT323', 'monospace'], 
+                    },
+                }
+            }
+        }
+    </script>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div id="game-container" class="w-full max-w-lg rounded-xl overflow-hidden shadow-2xl transition-all duration-300">
+        
+        <!-- Scoreboard/Controls -->
+        <div class="p-3 flex justify-between items-center text-xl md:text-2xl bg-[#1a1a2e] border-b-4 border-b-[#00ff99] uppercase">
+            <div id="score-display" class="game-text">Score: 00</div>
+            <button id="start-button" class="game-button px-4 py-2 rounded text-lg shadow-md">Start</button>
+        </div>
+
+        <!-- Game Canvas -->
+        <canvas id="game-canvas" width="400" height="400" class="w-full h-auto aspect-square"></canvas>
+
+        <!-- Message/Game Over Box -->
+        <div id="message-box" class="absolute inset-0 flex items-center justify-center hidden">
+            <div class="p-8 text-center rounded-lg max-w-sm w-11/12">
+                <h2 id="message-title" class="game-text text-3xl md:text-4xl mb-4"></h2>
+                <p id="message-content" class="text-white text-xl mb-6"></p>
+                <button id="restart-button" class="game-button px-6 py-3 rounded uppercase">Play Again</button>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        // --- GAME CONSTANTS AND VARIABLES ---
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const scoreDisplay = document.getElementById('score-display');
+        const startButton = document.getElementById('start-button');
+        const messageBox = document.getElementById('message-box');
+        const messageTitle = document.getElementById('message-title');
+        const messageContent = document.getElementById('message-content');
+        const restartButton = document.getElementById('restart-button');
+
+        // Internal Game Dimensions and Grid Size
+        const DIMS = {
+            WIDTH: 400,
+            HEIGHT: 400
+        };
+        const GRID_SIZE = 20; // 20x20 grid (400 / 20)
+
+        let score = 0;
+        let isGameOver = true;
+        let gameLoopId;
+        let gameSpeed = 150; // Milliseconds between game ticks
+        let lastUpdateTime = 0;
+        
+        // Snake state
+        let snake = [];
+        let food = {};
+        let direction = 'RIGHT';
+        let nextDirection = 'RIGHT'; // Buffer for smooth turning
+        let touchStartX = 0;
+        let touchStartY = 0;
+
+        // --- SETUP FUNCTIONS ---
+
+        function initGame() {
+            // Start the snake near the center
+            snake = [
+                { x: 8, y: 10 }, 
+                { x: 9, y: 10 },
+                { x: 10, y: 10 }
+            ];
+            direction = 'RIGHT';
+            nextDirection = 'RIGHT';
+            score = 0;
+            scoreDisplay.textContent = `Score: 00`;
+            
+            spawnFood();
+            isGameOver = false;
+        }
+
+        function spawnFood() {
+            let newFood;
+            let collision;
+            
+            do {
+                collision = false;
+                // Place food randomly within the grid
+                newFood = {
+                    x: Math.floor(Math.random() * (DIMS.WIDTH / GRID_SIZE)),
+                    y: Math.floor(Math.random() * (DIMS.HEIGHT / GRID_SIZE))
+                };
+                
+                // Check if food spawns on the snake
+                for (let i = 0; i < snake.length; i++) {
+                    if (snake[i].x === newFood.x && snake[i].y === newFood.y) {
+                        collision = true;
+                        break;
+                    }
+                }
+            } while (collision);
+            
+            food = newFood;
+        }
+
+
+        // --- DRAWING FUNCTIONS ---
+
+        function drawRect(x, y, color) {
+            ctx.fillStyle = color;
+            ctx.shadowColor = color;
+            ctx.shadowBlur = 10;
+            // Draw the rectangle on the canvas using internal grid coordinates
+            ctx.fillRect(x * GRID_SIZE, y * GRID_SIZE, GRID_SIZE, GRID_SIZE);
+            ctx.shadowBlur = 0; 
+        }
+
+        function drawBackground() {
+            ctx.fillStyle = '#0b0b1a'; // Dark background
+            ctx.fillRect(0, 0, DIMS.WIDTH, DIMS.HEIGHT);
+        }
+
+        function drawSnake() {
+            snake.forEach((segment, index) => {
+                // Head is brighter, body is slightly darker
+                const color = index === snake.length - 1 ? '#00ff99' : '#00cc7a';
+                drawRect(segment.x, segment.y, color);
+            });
+        }
+
+        function drawFood() {
+            drawRect(food.x, food.y, '#ff3366'); // Neon Red for food
+        }
+
+
+        // --- GAME LOGIC ---
+
+        function updateGame() {
+            // Apply the buffered direction
+            direction = nextDirection;
+            
+            // Calculate the new head position
+            const head = snake[snake.length - 1];
+            let newX = head.x;
+            let newY = head.y;
+
+            if (direction === 'RIGHT') newX++;
+            else if (direction === 'LEFT') newX--;
+            else if (direction === 'UP') newY--;
+            else if (direction === 'DOWN') newY++;
+            
+            const newHead = { x: newX, y: newY };
+            
+            // 1. Check for Game Over (Wall Collision or Self-Collision)
+            if (newX < 0 || newX >= DIMS.WIDTH / GRID_SIZE || 
+                newY < 0 || newY >= DIMS.HEIGHT / GRID_SIZE ||
+                checkSelfCollision(newHead)) {
+                
+                isGameOver = true;
+                showEndGameMessage(false);
+                return;
+            }
+
+            // 2. Check for Food Collision
+            if (newHead.x === food.x && newHead.y === food.y) {
+                // Hit food: Grow snake and spawn new food
+                score++;
+                scoreDisplay.textContent = `Score: ${score.toString().padStart(2, '0')}`;
+                // Speed up slightly every 5 points
+                if (score % 5 === 0 && gameSpeed > 50) {
+                    gameSpeed -= 10;
+                }
+                snake.push(newHead); // Add new head (snake grows)
+                spawnFood();
+            } else {
+                // No food: Move snake forward by shifting tail to become the new head
+                snake.shift(); // Remove the tail segment
+                snake.push(newHead); // Add the new head segment
+            }
+        }
+        
+        function checkSelfCollision(newHead) {
+            for (let i = 0; i < snake.length; i++) {
+                if (newHead.x === snake[i].x && newHead.y === snake[i].y) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        function gameLoop(timestamp) {
+            if (isGameOver) return;
+            
+            // Control the game speed (frame rate independent update)
+            if (timestamp - lastUpdateTime > gameSpeed) {
+                updateGame();
+                lastUpdateTime = timestamp;
+
+                // Redraw the entire screen after the update
+                drawBackground();
+                drawFood();
+                drawSnake();
+            }
+
+            gameLoopId = requestAnimationFrame(gameLoop);
+        }
+
+        // --- UI & Input Handlers ---
+        
+        function showEndGameMessage(win) {
+            messageBox.style.width = canvas.offsetWidth + 'px';
+            messageBox.style.height = canvas.offsetHeight + 'px';
+            messageBox.style.top = canvas.offsetTop + 'px';
+            messageBox.style.left = canvas.offsetLeft + 'px';
+            
+            messageTitle.textContent = win ? "VICTORY!" : "GAME OVER";
+            messageContent.textContent = `You achieved a score of ${score.toString().padStart(2, '0')}.`;
+            
+            messageBox.classList.remove('hidden');
+            startButton.classList.remove('hidden');
+        }
+        
+        function hideMessage() {
+            messageBox.classList.add('hidden');
+        }
+
+        function startGame() {
+            gameSpeed = 150; // Reset speed
+            hideMessage();
+            initGame();
+            lastUpdateTime = 0;
+            // Start the loop
+            gameLoopId = requestAnimationFrame(gameLoop);
+        }
+
+        // Keyboard Handler
+        function handleKeydown(e) {
+            if (isGameOver && (e.key === 'ArrowUp' || e.key === ' ')) { // Spacebar/Up arrow to restart
+                startGame();
+                return;
+            }
+            if (isGameOver) return;
+
+            // Prevent turning back on yourself immediately
+            switch (e.key) {
+                case 'ArrowLeft':
+                    if (direction !== 'RIGHT') nextDirection = 'LEFT';
+                    break;
+                case 'ArrowUp':
+                    if (direction !== 'DOWN') nextDirection = 'UP';
+                    break;
+                case 'ArrowRight':
+                    if (direction !== 'LEFT') nextDirection = 'RIGHT';
+                    break;
+                case 'ArrowDown':
+                    if (direction !== 'UP') nextDirection = 'DOWN';
+                    break;
+            }
+        }
+        
+        // Touch Handlers for Swipe
+        function handleTouchStart(e) {
+            if (isGameOver) {
+                startGame();
+                return;
+            }
+            e.preventDefault();
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+        }
+
+        function handleTouchEnd(e) {
+            if (isGameOver) return;
+            
+            const touchEndX = e.changedTouches[0].clientX;
+            const touchEndY = e.changedTouches[0].clientY;
+            
+            const dx = touchEndX - touchStartX;
+            const dy = touchEndY - touchStartY;
+
+            const isHorizontal = Math.abs(dx) > Math.abs(dy);
+            const swipeThreshold = 10;
+            
+            if (Math.abs(dx) > swipeThreshold || Math.abs(dy) > swipeThreshold) {
+                if (isHorizontal) {
+                    if (dx > 0 && direction !== 'LEFT') nextDirection = 'RIGHT';
+                    else if (dx < 0 && direction !== 'RIGHT') nextDirection = 'LEFT';
+                } else {
+                    if (dy > 0 && direction !== 'UP') nextDirection = 'DOWN';
+                    else if (dy < 0 && direction !== 'DOWN') nextDirection = 'UP';
+                }
+            }
+        }
+
+
+        // Resize the canvas to maintain aspect ratio on window resize
+        function resizeCanvas() {
+             canvas.width = DIMS.WIDTH;
+             canvas.height = DIMS.HEIGHT;
+             drawBackground();
+             
+             // Ensure the message box covers the canvas correctly on resize
+             if (!messageBox.classList.contains('hidden')) {
+                 showEndGameMessage(false); // Recalculate message box position
+             } else if (!isGameOver) {
+                 // Redraw game elements if the game is active
+                 drawFood();
+                 drawSnake();
+             }
+        }
+
+
+        // --- EVENT LISTENERS ---
+
+        startButton.addEventListener('click', () => {
+            startButton.classList.add('hidden');
+            startGame();
+        });
+        restartButton.addEventListener('click', startGame);
+
+        document.addEventListener('keydown', handleKeydown);
+        
+        // Touch listeners
+        canvas.addEventListener('touchstart', handleTouchStart, false);
+        canvas.addEventListener('touchend', handleTouchEnd, false);
+
+
+        // Window load and resize
+        window.addEventListener('load', () => {
+            resizeCanvas();
+            showEndGameMessage(false); // Show the initial "Start Game" message
+            messageTitle.textContent = "RETRO SNAKE";
+            messageContent.textContent = "Use Arrow Keys or Swipe to move the snake and eat the food. Click START to begin!";
+        });
+        window.addEventListener('resize', resizeCanvas);
+        
+    </script>
+</body>
+</html>
